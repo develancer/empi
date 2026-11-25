@@ -178,10 +178,9 @@ struct Configuration {
     std::string variant;
 
     /**
-     * Command line used to run empi, with directory parts of paths replaced by "(...)/"
-     * (empty unless --decomp-argv is given).
+     * Command line used to run empi, with directory parts of paths removed.
      */
-    std::string decomp_argv;
+    std::string invocation;
 
     /**
      * Free-text information on the signal (optional).

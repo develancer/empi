@@ -34,8 +34,43 @@ void setBE(float &z, T t) {
 
 //////////////////////////////////////////////////////////////////////////////
 
+/**
+ * Replace each byte which is not part of a valid UTF-8 sequence with U+FFFD (�),
+ * so that the book remains readable (e.g. for file names in a legacy code page).
+ */
+static std::string valid_utf8(const std::string &text) {
+    std::string result;
+    for (size_t i = 0; i < text.size();) {
+        const auto byte = [&](size_t k) { return static_cast<unsigned char>(text[i + k]); };
+        const unsigned char c = byte(0);
+        const size_t length = (c < 0x80) ? 1 : (c < 0xC2) ? 0 : (c < 0xE0) ? 2 : (c < 0xF0) ? 3 : (c < 0xF5) ? 4 : 0;
+        // range of the second byte, excluding overlong forms, surrogates and code points above U+10FFFF
+        const unsigned char low = (c == 0xE0) ? 0xA0 : (c == 0xF0) ? 0x90 : 0x80;
+        const unsigned char high = (c == 0xED) ? 0x9F : (c == 0xF4) ? 0x8F : 0xBF;
+        bool valid = length > 0 && i + length <= text.size();
+        for (size_t k = 1; valid && k < length; ++k) {
+            valid = byte(k) >= (k == 1 ? low : 0x80) && byte(k) <= (k == 1 ? high : 0xBF);
+        }
+        if (valid) {
+            result.append(text, i, length);
+            i += length;
+        } else {
+            result += "\xEF\xBF\xBD"; // U+FFFD replacement character
+            ++i;
+        }
+    }
+    return result;
+}
+
+static BookWriter::Metadata valid_utf8(BookWriter::Metadata metadata) {
+    for (auto &[param, value] : metadata) {
+        value = valid_utf8(value);
+    }
+    return metadata;
+}
+
 BookWriter::BookWriter(double freq_sampling, index_t epoch_sample_count, Metadata metadata)
-        : freq_sampling(freq_sampling), epoch_sample_count(epoch_sample_count), metadata(std::move(metadata)) {}
+        : freq_sampling(freq_sampling), epoch_sample_count(epoch_sample_count), metadata(valid_utf8(std::move(metadata))) {}
 
 //////////////////////////////////////////////////////////////////////////////
 

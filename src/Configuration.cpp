@@ -4,6 +4,8 @@
  * See README.md and LICENCE for details.                 *
  **********************************************************/
 #include <algorithm>
+#include <cctype>
+#include <cstring>
 #include <functional>
 #include <sstream>
 #include <thread>
@@ -38,11 +40,25 @@ std::string check_positive_number(const std::string &input) {
     return {};
 }
 
+#ifdef _WIN32
+constexpr char PATH_SEPARATORS[] = "/\\";
+#else
+constexpr char PATH_SEPARATORS[] = "/";
+#endif
+
 /**
- * Quote the given text for a POSIX shell, unless no quoting is needed.
+ * Check if the given byte may appear unquoted in a POSIX shell word (bytes of non-ASCII UTF-8 characters included).
+ */
+static bool is_shell_safe(unsigned char c) {
+    return c >= 0x80 || std::isalnum(c) || std::strchr("%+,-./:=@_", c);
+}
+
+/**
+ * Quote the given text for a POSIX shell, unless no quoting is needed
+ * (a leading '=' is quoted, as zsh would expand it to a program path).
  */
 static std::string shell_quote(const std::string &text) {
-    if (!text.empty() && text.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789%+,-./:=@_") == std::string::npos) {
+    if (!text.empty() && text[0] != '=' && std::all_of(text.begin(), text.end(), is_shell_safe)) {
         return text;
     }
     std::string quoted = "'";
@@ -57,12 +73,13 @@ static std::string shell_quote(const std::string &text) {
 }
 
 /**
- * Replace the directory part of the given path with "(...)/" and quote the remaining name.
+ * Remove the directory part of the given path (ignoring trailing separators)
+ * and quote the remaining name.
  */
 static std::string shorten_path(const std::string &path) {
-    const std::string trimmed = path.substr(0, path.find_last_not_of("/\\") + 1);
-    const size_t slash = trimmed.find_last_of("/\\");
-    return (slash == std::string::npos) ? shell_quote(path) : "(...)/" + shell_quote(trimmed.substr(slash + 1));
+    const std::string trimmed = path.substr(0, path.find_last_not_of(PATH_SEPARATORS) + 1);
+    const std::string name = trimmed.substr(trimmed.find_last_of(PATH_SEPARATORS) + 1);
+    return shell_quote(name.empty() ? path : name);
 }
 
 /**
@@ -126,8 +143,6 @@ bool Configuration::parse(int argc, char **argv, int &error_code) {
             ->check(check_positive_int)->capture_default_str();
     app.add_option("--cpu-workers", cpu_workers, "Number of independent CPU workers to run")
             ->check(check_positive_int)->capture_default_str();
-    bool store_decomp_argv = false;
-    app.add_flag("--decomp-argv", store_decomp_argv, "Store the command line (with directory parts of paths removed) in the book");
     app.add_flag("--delta", include_delta_atoms, "Include delta-type atoms");
     app.add_option("--dictionary-output", dictionary_output, "Path to create a dictionary structure XML file (default: none)");
 #ifdef _GNU_SOURCE
@@ -150,7 +165,7 @@ bool Configuration::parse(int argc, char **argv, int &error_code) {
     app.add_option("--residual-log-dir", residual_log_dir, "Directory in which residual energy log files should be created (default: none)");
     app.add_option("--segment-size", segment_size, "Number of samples in each segment (default: all samples)");
     app.add_option("--segments", segment_specs, "Range of signal segments, e.g. 1-100,201-300 (default: all)");
-    app.add_option("--signal-info", signal_info, "Free-text information on the signal, e.g. \"unit=fT, montage=CAR\", stored in the book (default: none)");
+    app.add_option("--signal-info", signal_info, "Free-text information on the signal, e.g. \"unit=uV, montage=CAR\", stored in the book (default: none)");
 
     app.get_option("--segments")->needs("--segment-size");
     app.get_option("--mmp1")->excludes("--mmp3");
@@ -255,9 +270,7 @@ bool Configuration::parse(int argc, char **argv, int &error_code) {
             variant = "SMP";
         }
 
-        if (store_decomp_argv) {
-            decomp_argv = command_line(argc, argv, {input_file_path, output_file_path, residual_log_dir});
-        }
+        invocation = command_line(argc, argv, {input_file_path, output_file_path, residual_log_dir, dictionary_output});
 
         if (!channel_names_specs.empty()) {
             channel_names = CLI::detail::split(channel_names_specs, ',');

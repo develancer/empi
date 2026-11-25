@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <list>
+#include <map>
 #include <memory>
 #include <queue>
 #include <string>
@@ -27,8 +28,9 @@ class BookWriter {
 public:
     /**
      * Additional (param, value) pairs stored in the book's metadata, after the standard ones.
+     * Invalid UTF-8 bytes in the values are replaced by U+FFFD (�).
      */
-    using Metadata = std::vector<std::pair<std::string, std::string>>;
+    using Metadata = std::map<std::string, std::string>;
 
 protected:
     const double freq_sampling;

@@ -12,14 +12,19 @@
 const char *const tmp_name = ".test-book-writer.tmp";
 const char *const tmp_db_name = ".test-book-writer.db.tmp";
 
-const BookWriter::Metadata metadata = {{"variant", "MMP1"}, {"signal_info", "a \"quoted\" \\ text"}};
+const BookWriter::Metadata metadata = {
+        {"variant", "MMP1"},
+        {"signal_info", "a \"quoted\" \\ text"},
+        {"invocation", "empi \xc5\xbc \xb3 \xc0\x80 \xed\xa0\x80.bin"} // invalid UTF-8 bytes become U+FFFD
+};
 
 const char *const expected = "{\n\
 \"version\": \"" APP_VERSION "\",\n\
 \"channel_count\": 2,\n\
 \"sampling_frequency_Hz\": 16,\n\
-\"variant\": \"MMP1\",\n\
+\"invocation\": \"empi ż � �� ���.bin\",\n\
 \"signal_info\": \"a \\\"quoted\\\" \\\\ text\",\n\
+\"variant\": \"MMP1\",\n\
 \"segments\": [{\n\
 \"sample_count\": 4,\n\
 \"segment_length_s\": 0.25,\n\
@@ -124,6 +129,7 @@ void test_sqlite_writer() {
     ASSERT(read_metadata(db, "segment_count") == "1");
     ASSERT(read_metadata(db, "variant") == "MMP1");
     ASSERT(read_metadata(db, "signal_info") == "a \"quoted\" \\ text");
+    ASSERT(read_metadata(db, "invocation") == "empi ż � �� ���.bin");
     sqlite3_close(db);
 }
 

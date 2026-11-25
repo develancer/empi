@@ -104,19 +104,16 @@ static bool ci_ends_with(const std::string &string, const std::string &suffix) {
  * Collect the metadata to be stored in the book, in addition to the standard fields.
  */
 static BookWriter::Metadata book_metadata(const Configuration &configuration, const std::vector<int> &selected_channels) {
-    BookWriter::Metadata metadata = {{"variant", configuration.variant}};
-    if (!configuration.decomp_argv.empty()) {
-        metadata.emplace_back("decomp_argv", configuration.decomp_argv);
-    }
+    BookWriter::Metadata metadata = {{"variant", configuration.variant}, {"invocation", configuration.invocation}};
     if (!configuration.signal_info.empty()) {
-        metadata.emplace_back("signal_info", configuration.signal_info);
+        metadata["signal_info"] = configuration.signal_info;
     }
     if (!configuration.channel_names.empty()) {
         std::string names;
         for (int channel : selected_channels) {
             names += (names.empty() ? "" : ",") + configuration.channel_names[channel - 1];
         }
-        metadata.emplace_back("channel_names", names);
+        metadata["channel_names"] = names;
     }
     return metadata;
 }

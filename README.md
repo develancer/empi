@@ -142,7 +142,6 @@ Options:
   --channel-names TEXT        Comma-separated names of all channels in the input signal, stored in the book (default: none)
   --cpu-threads UINT=6        Number of CPU threads for each worker
   --cpu-workers UINT=1        Number of independent CPU workers to run
-  --decomp-argv               Store the command line (with directory parts of paths removed) in the book
   --delta                     Include delta-type atoms
   --full-atoms-in-signal      Prohibit atoms from exceeding the time range of the signal
   --energy-error FLOAT=0.05   Epsilon-squared parameter corresponding to the dictionary size
@@ -157,7 +156,7 @@ Options:
   --segment-size INT          Number of samples in each segment (default: all samples)
   --segments TEXT Needs: --segment-size
                               Range of signal segments, e.g. 1-100,201-300 (default: all)
-  --signal-info TEXT          Free-text information on the signal, e.g. "unit=fT, montage=CAR", stored in the book (default: none)
+  --signal-info TEXT          Free-text information on the signal, e.g. "unit=uV, montage=CAR", stored in the book (default: none)
   --gabor                     Include atoms with Gaussian envelope (not needed if any other --gabor-* option is given)
   --gabor-freq-max FLOAT      Maximum frequency (in hertz) for Gaussian envelope (default: auto)
   --gabor-scale-min FLOAT     Minimum scale (in seconds) for Gaussian envelope (default: auto)
@@ -179,7 +178,7 @@ in column-major order (rows = channels, columns = samples).
 The amplitudes of the resulting atoms are in the same unit as the input samples,
 and their energies in that unit squared times seconds (e.g. µV²·s).
 The decomposition does not depend on the unit, which can be recorded in the book
-with `--signal-info` (e.g. `--signal-info unit=uV`); for EEG, microvolts are recommended.
+with `--signal-info`; for EEG, microvolts are recommended.
 2. _output_file_ is the full (or relative to the current directory) path for the output file.
 If the path ends in `.json`, JSON-formatted text file will be created. 
 Otherwise, SQLite database file will be created.
@@ -205,11 +204,10 @@ as a single epoch `1`, as an interval `1-100`, as a list `1,2,3` or mixed:
 `1-100,201-300,400`. If not given, all epochs (the entire signal) will be processed.
 * `--channel-names` gives the names of all channels in the input file, separated by commas
 (e.g. `--channel-names Fp1,Fp2,F3` for `-c 3`); the number of names must equal the value of `-c`.
-The names of the decomposed channels (see `--channels`) are stored in the book as `channel_names`.
-* `--signal-info` stores any text describing the signal in the book as `signal_info`.
-Its content is not interpreted by empi; the suggested form is a list of `key=value` pairs, such as
-`--signal-info "unit=fT, montage=CAR, filters=1-40Hz"`, with keys like
-`unit` (the unit of the samples), `montage`, `filters` or `sensor`, followed by any free text.
+A subset of these names, corresponding to the decomposed channels (see `--channels`),
+is stored in the book as `channel_names`.
+* `--signal-info` stores any text describing the signal, e.g. `--signal-info "unit=uV, montage=CAR, filters=1-40Hz"`,
+in the book as `signal_info`; empi does not interpret it.
 It should not contain data identifying the subject, as it travels with every copy of the book.
 
 #### Decomposition process
@@ -241,16 +239,18 @@ of an SQLite book, or as top-level fields of a JSON book:
 | `channel_count`         | number of channels in the book                                          |
 | `sampling_frequency_Hz` | sampling frequency (`-f`)                                               |
 | `variant`               | `SMP` (each channel separately), `MMP1` or `MMP3` (`--mmp1`, `--mmp3`)  |
-| `decomp_argv`           | command line (only with `--decomp-argv`, see below)                     |
+| `invocation`            | command line used to run empi (see below)                               |
 | `signal_info`           | value of `--signal-info` (only if given)                                |
 | `channel_names`         | names of the decomposed channels (only if `--channel-names` was given)  |
 | `segment_count`         | number of segments in the book                                          |
 
-With `--decomp-argv`, the command line is stored as `decomp_argv`: all arguments joined into
-a single string, quoted as in a POSIX shell where needed, with the directory part of each path
-(input file, output file and `--residual-log-dir`) replaced by `(...)/`, so that only file names are kept, e.g.
-`empi -f 256 -i 100 --gabor --decomp-argv (...)/subject.bin (...)/subject.db`.
-Together with `version`, it shows exactly how the decomposition was run.
+The command line is stored as `invocation`: all arguments joined into a single string,
+quoted as in a POSIX shell where needed, with the directory part of each path
+(input file, output file, `--residual-log-dir` and `--dictionary-output`) removed, e.g.
+`empi -f 256 -i 100 --gabor subject.bin subject.db`.
+Together with `version`, it shows how the decomposition was run.
+File names are kept, so they should not identify the subject.
+Bytes which are not valid UTF-8 (e.g. file names in a legacy code page) are replaced by `�` (U+FFFD) in the metadata.
 
 #### Structure of the dictionary
 

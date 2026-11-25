@@ -26,14 +26,17 @@ int main() {
     ASSERT(parse({"empi", "--gabor", "in.bin", "out.db"}).signal_info.empty());
     ASSERT(parse({"empi", "--gabor", "--signal-info", "montage=CAR", "in.bin", "out.db"}).signal_info == "montage=CAR");
 
-    ASSERT(parse({"empi", "--gabor", "in.bin", "out.db"}).decomp_argv.empty());
-    ASSERT(parse({"/opt/bin/empi", "-i", "100", "--gabor", "--decomp-argv", "in.bin", "out.db"}).decomp_argv
-           == "empi -i 100 --gabor --decomp-argv in.bin out.db");
-    ASSERT(parse({"empi", "--gabor", "--decomp-argv", "--residual-log-dir=/home/user/logs/", "/home/user/data/my signal.bin", "C:\\books\\out.db"}).decomp_argv
-           == "empi --gabor --decomp-argv --residual-log-dir=(...)/logs (...)/'my signal.bin' (...)/out.db");
-    ASSERT(parse({"empi", "--gabor", "--decomp-argv", "--signal-info", "unit=fT, it's MEG", "in.bin", "out.db"}).decomp_argv
-           == "empi --gabor --decomp-argv --signal-info 'unit=fT, it'\\''s MEG' in.bin out.db");
-    ASSERT(parse({"empi", "--gabor", "--decomp-argv", "--residual-log-dir", "logs/", "/", "out.db"}).decomp_argv
-           == "empi --gabor --decomp-argv --residual-log-dir logs/ / out.db");
+    ASSERT(parse({"/opt/bin/empi", "-i", "100", "--gabor", "in.bin", "out.db"}).invocation
+           == "empi -i 100 --gabor in.bin out.db");
+    ASSERT(parse({"empi", "--gabor", "--residual-log-dir=/home/user/logs/", "--dictionary-output", "/tmp/dict.xml", "/home/user/data/my signal.bin", "/books/out.db"}).invocation
+           == "empi --gabor --residual-log-dir=logs --dictionary-output dict.xml 'my signal.bin' out.db");
+    ASSERT(parse({"empi", "--gabor", "--signal-info", "unit=fT, it's MEG", "/data/Zażółć_gęślą_jaźń.bin", "out.db"}).invocation
+           == "empi --gabor --signal-info 'unit=fT, it'\\''s MEG' Zażółć_gęślą_jaźń.bin out.db");
+    ASSERT(parse({"empi", "--gabor", "--signal-info", "=ls", "--residual-log-dir", "logs/", "/", "out.db"}).invocation
+           == "empi --gabor --signal-info '=ls' --residual-log-dir logs / out.db");
+#ifndef _WIN32
+    ASSERT(parse({"empi", "--gabor", "/data/a\\b.bin", "out.db"}).invocation
+           == "empi --gabor 'a\\b.bin' out.db");
+#endif
     puts("OK");
 }
