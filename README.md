@@ -2,7 +2,7 @@ empi
 ====
 
 Enhanced Matching Pursuit Implementation (empi)  
-Author: Piotr Różański <piotr@develancer.pl> ⓒ 2015–2023
+Copyright © 2015–2024 Piotr Różański and contributors
 
 **Cite as:**
 
