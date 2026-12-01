@@ -34,19 +34,71 @@ void setBE(float &z, T t) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-BookWriter::BookWriter(double freq_sampling, index_t epoch_sample_count)
-        : freq_sampling(freq_sampling), epoch_sample_count(epoch_sample_count) {}
+/**
+ * Replace each byte which is not part of a valid UTF-8 sequence with U+FFFD (�),
+ * so that the book remains readable (e.g. for file names in a legacy code page).
+ */
+static std::string valid_utf8(const std::string &text) {
+    std::string result;
+    for (size_t i = 0; i < text.size();) {
+        const auto byte = [&](size_t k) { return static_cast<unsigned char>(text[i + k]); };
+        const unsigned char c = byte(0);
+        const size_t length = (c < 0x80) ? 1 : (c < 0xC2) ? 0 : (c < 0xE0) ? 2 : (c < 0xF0) ? 3 : (c < 0xF5) ? 4 : 0;
+        // range of the second byte, excluding overlong forms, surrogates and code points above U+10FFFF
+        const unsigned char low = (c == 0xE0) ? 0xA0 : (c == 0xF0) ? 0x90 : 0x80;
+        const unsigned char high = (c == 0xED) ? 0x9F : (c == 0xF4) ? 0x8F : 0xBF;
+        bool valid = length > 0 && i + length <= text.size();
+        for (size_t k = 1; valid && k < length; ++k) {
+            valid = byte(k) >= (k == 1 ? low : 0x80) && byte(k) <= (k == 1 ? high : 0xBF);
+        }
+        if (valid) {
+            result.append(text, i, length);
+            i += length;
+        } else {
+            result += "\xEF\xBF\xBD"; // U+FFFD replacement character
+            ++i;
+        }
+    }
+    return result;
+}
+
+static BookWriter::Metadata valid_utf8(BookWriter::Metadata metadata) {
+    for (auto &[param, value] : metadata) {
+        value = valid_utf8(value);
+    }
+    return metadata;
+}
+
+BookWriter::BookWriter(double freq_sampling, index_t epoch_sample_count, Metadata metadata)
+        : freq_sampling(freq_sampling), epoch_sample_count(epoch_sample_count), metadata(valid_utf8(std::move(metadata))) {}
 
 //////////////////////////////////////////////////////////////////////////////
 
-FileBackedBookWriter::FileBackedBookWriter(double freq_sampling, index_t epoch_sample_count, const std::string &path_to_book_file)
-: BookWriter(freq_sampling, epoch_sample_count), file(path_to_book_file.c_str(), "wb") {}
+FileBackedBookWriter::FileBackedBookWriter(double freq_sampling, index_t epoch_sample_count, const std::string &path_to_book_file, Metadata metadata)
+: BookWriter(freq_sampling, epoch_sample_count, std::move(metadata)), file(path_to_book_file.c_str(), "wb") {}
 
 void FileBackedBookWriter::finalize() {
     fflush(file.get());
 }
 
 //////////////////////////////////////////////////////////////////////////////
+
+static std::string json_string(const std::string &text) {
+    std::string result = "\"";
+    for (const char c : text) {
+        if (c == '"' || c == '\\') {
+            result += '\\';
+            result += c;
+        } else if (static_cast<unsigned char>(c) < 0x20) {
+            char escaped[7];
+            snprintf(escaped, sizeof escaped, "\\u%04x", c);
+            result += escaped;
+        } else {
+            result += c;
+        }
+    }
+    return result + '"';
+}
 
 void JsonBookWriter::finalize() {
     fprintf(file.get(), "}],\n\"segment_count\": %d\n}", total_segments_written);
@@ -64,6 +116,9 @@ void JsonBookWriter::write(Array2D<double> data, EpochIndex epoch, const std::ve
         fprintf(file.get(), "\"version\": \"%s\",\n", APP_VERSION);
         fprintf(file.get(), "\"channel_count\": %d,\n", C);
         fprintf(file.get(), "\"sampling_frequency_Hz\": %.8lg,\n", freq_sampling);
+        for (const auto &[param, value] : metadata) {
+            fprintf(file.get(), "%s: %s,\n", json_string(param).c_str(), json_string(value).c_str());
+        }
         fputs("\"segments\": [{\n", file.get());
     } else {
         fputs("},{\n\n", file.get());
@@ -114,8 +169,8 @@ void JsonBookWriter::write(Array2D<double> data, EpochIndex epoch, const std::ve
 
 //////////////////////////////////////////////////////////////////////////////
 
-SQLiteBookWriter::SQLiteBookWriter(double freq_sampling, index_t epoch_sample_count, const std::string &path_to_book_file)
-: BookWriter(freq_sampling, epoch_sample_count) {
+SQLiteBookWriter::SQLiteBookWriter(double freq_sampling, index_t epoch_sample_count, const std::string &path_to_book_file, Metadata metadata)
+: BookWriter(freq_sampling, epoch_sample_count, std::move(metadata)) {
     db = create_database(path_to_book_file.c_str());
     execute("PRAGMA journal_mode = OFF");
 
@@ -138,11 +193,15 @@ void SQLiteBookWriter::write(Array2D<double> data, EpochIndex epoch, const std::
 
     execute("BEGIN TRANSACTION");
     if (!total_segments_written) {
-        insert_metadata("version", APP_VERSION, [](auto ...params) {
+        const auto bind_text = [](auto ...params) {
             return sqlite3_bind_text(params..., -1, SQLITE_STATIC);
-        });
+        };
+        insert_metadata("version", APP_VERSION, bind_text);
         insert_metadata("channel_count", C, sqlite3_bind_int);
         insert_metadata("sampling_frequency_Hz", freq_sampling, sqlite3_bind_double);
+        for (const auto &[param, value] : metadata) {
+            insert_metadata(param.c_str(), value.c_str(), bind_text);
+        }
     }
     insert_segment(total_segments_written, N, N / freq_sampling, segment_offset / freq_sampling);
 
